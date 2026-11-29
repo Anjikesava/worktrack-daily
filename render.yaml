@@ -4,7 +4,7 @@ services:
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
-    startCommand: gunicorn wsgi:app --bind 0.0.0.0:$PORT --workers 2 --threads 4
+    startCommand: gunicorn wsgi:app --bind 0.0.0.0:$PORT --workers 1 --threads 4
     healthCheckPath: /health
     envVars:
       - key: SECRET_KEY
@@ -13,10 +13,11 @@ services:
         value: "1"
       - key: ALLOW_SIGNUP
         value: "1"
+      - key: APP_TIMEZONE
+        value: "Asia/Kolkata"
       - key: ADMIN_PASSWORD
         sync: false
       - key: ANJI_PASSWORD
         sync: false
       - key: BALAJI_PASSWORD
         sync: false
-

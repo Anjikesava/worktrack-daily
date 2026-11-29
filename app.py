@@ -17,6 +17,10 @@ from datetime import date, datetime, timedelta
 from email.message import EmailMessage
 from functools import wraps
 from xml.sax.saxutils import escape as xml_escape
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:
+    ZoneInfo = None
 
 from flask import Flask, Response, abort, flash, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -2330,32 +2334,61 @@ def not_found(_):
 _scheduler_started = False
 
 
+def _local_now():
+    tz_name = os.environ.get('APP_TIMEZONE', 'Asia/Kolkata').strip()
+    if ZoneInfo and tz_name:
+        try:
+            return datetime.now(ZoneInfo(tz_name)).replace(tzinfo=None)
+        except Exception:
+            pass
+    return datetime.now()
+
+
+def _run_due_schedules():
+    now = _local_now()
+    today_str = now.date().isoformat()
+    hhmm = now.strftime('%H:%M')
+    with db() as con:
+        s = con.execute('SELECT * FROM digest_settings WHERE id=1').fetchone()
+    if not s:
+        return {'ran': False}
+    is_weekend = now.weekday() >= 5
+    if s['skip_weekends'] and is_weekend:
+        return {'ran': False, 'reason': 'weekend'}
+    results = {'ran': True, 'time': hhmm}
+    if s['reminder_enabled'] and hhmm >= s['reminder_time'] and s['last_reminder_date'] != today_str:
+        results['team_reminders'] = _execute_reminders(today_str)
+    if s['digest_enabled'] and hhmm >= s['digest_time'] and s['last_digest_date'] != today_str:
+        results['digest'] = _execute_digest(today_str)
+    with db() as con:
+        personal_users = con.execute(
+            '''SELECT id FROM users
+               WHERE active=1 AND personal_reminder_enabled=1
+                 AND TRIM(COALESCE(personal_reminder_time, '')) <> ''
+                 AND personal_reminder_time <= ?
+                 AND last_reminded_date <> ?''',
+            (hhmm, today_str),
+        ).fetchall()
+    if personal_users:
+        results['personal_reminders'] = _execute_reminders(today_str, user_ids=[u['id'] for u in personal_users])
+    return results
+
+
+@app.route('/api/cron/run')
+def cron_run():
+    secret = os.environ.get('CRON_SECRET', '').strip()
+    if secret:
+        auth = request.headers.get('Authorization', '').replace('Bearer ', '').strip()
+        token = request.args.get('token', '').strip()
+        if not hmac.compare_digest(secret, auth or token):
+            abort(403)
+    return jsonify(_run_due_schedules())
+
+
 def _scheduler_loop():
     while True:
         try:
-            now = datetime.now()
-            today_str = now.date().isoformat()
-            hhmm = now.strftime('%H:%M')
-            with db() as con:
-                s = con.execute('SELECT * FROM digest_settings WHERE id=1').fetchone()
-            if s:
-                is_weekend = now.weekday() >= 5
-                if not (s['skip_weekends'] and is_weekend):
-                    if s['reminder_enabled'] and hhmm >= s['reminder_time'] and s['last_reminder_date'] != today_str:
-                        _execute_reminders(today_str)
-                    if s['digest_enabled'] and hhmm >= s['digest_time'] and s['last_digest_date'] != today_str:
-                        _execute_digest(today_str)
-                    with db() as con:
-                        personal_users = con.execute(
-                            '''SELECT id FROM users
-                               WHERE active=1 AND personal_reminder_enabled=1
-                                 AND TRIM(COALESCE(personal_reminder_time, '')) <> ''
-                                 AND personal_reminder_time <= ?
-                                 AND last_reminded_date <> ?''',
-                            (hhmm, today_str),
-                        ).fetchall()
-                    if personal_users:
-                        _execute_reminders(today_str, user_ids=[u['id'] for u in personal_users])
+            _run_due_schedules()
         except Exception:
             pass
         time.sleep(30)
@@ -2365,6 +2398,8 @@ def start_scheduler():
     global _scheduler_started
     if _scheduler_started:
         return
+    if os.environ.get('VERCEL') or os.environ.get('DISABLE_SCHEDULER') == '1':
+        return
     if os.environ.get('FLASK_DEBUG') == '1' and os.environ.get('WERKZEUG_RUN_MAIN') != 'true':
         return
     _scheduler_started = True
@@ -2373,8 +2408,8 @@ def start_scheduler():
 
 
 init_db()
+start_scheduler()
 if __name__ == '__main__':
-    start_scheduler()
     port = int(os.environ.get('PORT', 5000))
     host = os.environ.get('HOST', '127.0.0.1')
     debug = os.environ.get('FLASK_DEBUG') == '1'
