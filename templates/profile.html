@@ -1,0 +1,88 @@
+{% extends 'base.html' %}
+{% block title %}My account{% endblock %}
+{% block page_name %}My account{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <span class="eyebrow">ACCOUNT SETTINGS</span>
+    <h1>My account</h1>
+    <p>Update your display name, email for reminders/digests, daily targets, or password.</p>
+  </div>
+</div>
+
+<div class="content-grid team-grid">
+  <section class="panel">
+    <div class="profile-hero">
+      <div class="avatar avatar-lg">{{ user.display_name[:1]|upper }}</div>
+      <div>
+        <h2>{{ user.display_name }}</h2>
+        <p class="muted">@{{ user.username }} · <span class="role-pill {{ user.role }}">{{ user.role|title }}</span></p>
+      </div>
+    </div>
+
+    <div class="profile-stats">
+      <div><small>Entries</small><strong>{{ stats.entries }}</strong></div>
+      <div><small>Completed</small><strong class="count-cell">{{ '{:,}'.format(stats.completed) }}</strong></div>
+      <div><small>Hours logged</small><strong>{{ '%.1f'|format(stats.hours) }} hrs</strong></div>
+    </div>
+
+    <form method="post" class="form-stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="action" value="update_profile">
+      <label>Display name
+        <input name="display_name" value="{{ user.display_name }}" required>
+      </label>
+      <label>Email address <small class="field-note">Used for daily reminders & digest emails</small>
+        <input name="email" type="email" value="{{ user.email or '' }}" placeholder="you@company.com">
+      </label>
+      <div class="pdf-attach-pill">
+        <span>Daily Reminder Time: <strong>{{ user.personal_reminder_time or 'Team default' }}</strong></span>
+        <a href="{{ url_for('notifications') }}" class="text-link">Configure time & test email →</a>
+      </div>
+      <div class="field-grid">
+        <label>Daily output target
+          <input type="number" min="0" step="1" name="daily_target" value="{{ user.daily_target or 500 }}" required>
+        </label>
+        <label>Daily hours target
+          <input type="number" min="0" max="24" step="0.5" name="daily_hours_target" value="{{ user.daily_hours_target or 8.0 }}" required>
+        </label>
+      </div>
+      <label>Username
+        <input value="@{{ user.username }}" disabled>
+      </label>
+      <div>
+        <button class="btn primary" type="submit">Save profile</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="panel-heading">
+      <div><h2>Change password</h2><p>Use at least 8 characters</p></div>
+    </div>
+    <form method="post" class="form-stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <input type="hidden" name="action" value="change_password">
+      <label>Current password
+        <div class="pw-wrap">
+          <input name="current_password" type="password" required placeholder="Enter current password">
+          <button type="button" class="pw-toggle" aria-label="Show password">Show</button>
+        </div>
+      </label>
+      <label>New password
+        <div class="pw-wrap">
+          <input name="new_password" type="password" minlength="8" required placeholder="At least 8 characters">
+          <button type="button" class="pw-toggle" aria-label="Show password">Show</button>
+        </div>
+      </label>
+      <label>Confirm new password
+        <div class="pw-wrap">
+          <input name="confirm_password" type="password" minlength="8" required placeholder="Repeat new password">
+          <button type="button" class="pw-toggle" aria-label="Show password">Show</button>
+        </div>
+      </label>
+      <button class="btn primary full" type="submit">Update password →</button>
+    </form>
+  </section>
+</div>
+{% endblock %}

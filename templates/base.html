@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}WorkTrack{% endblock %} · xelp WorkTrack</title>
+  <link rel="icon" href="{{ url_for('static', filename='img/xelp-logo.png') }}">
+  <script>
+    (function(){
+      var t = localStorage.getItem('worktrack-theme');
+      if (t === 'dark' || (!t && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script defer src="{{ url_for('static', filename='app.js') }}"></script>
+</head>
+<body>
+{% if current_user %}
+<div class="app-shell">
+  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="{{ url_for('dashboard') }}">
+      <span class="brand-logo-pill">
+        <img src="{{ url_for('static', filename='img/xelp-logo.png') }}" alt="xelp logo" class="brand-logo-img">
+      </span>
+      <span>WorkTrack<small>XELP WORKSPACE</small></span>
+    </a>
+
+    <div class="nav-label">WORKSPACE</div>
+    <nav class="nav-links">
+      <a class="nav-link {% if request.endpoint=='dashboard' %}active{% endif %}" href="{{ url_for('dashboard') }}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+        Dashboard
+      </a>
+      <a class="nav-link {% if request.endpoint in ['new_entry','edit_entry'] %}active{% endif %}" href="{{ url_for('new_entry') }}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
+        Add work update
+      </a>
+      <a class="nav-link {% if request.endpoint=='history' %}active{% endif %}" href="{{ url_for('history') }}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+        Work history
+      </a>
+      <a class="nav-link {% if request.endpoint=='timesheet' %}active{% endif %}" href="{{ url_for('timesheet') }}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><path d="M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01"/></svg>
+        Timesheet
+      </a>
+      <a class="nav-link {% if request.endpoint=='notifications' %}active{% endif %}" href="{{ url_for('notifications') }}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        Alerts & Digest
+        {% if unread_notifications > 0 %}<span class="nav-badge">{{ unread_notifications }}</span>{% endif %}
+      </a>
+      {% if session.role=='admin' %}
+      <a class="nav-link {% if request.endpoint=='team' %}active{% endif %}" href="{{ url_for('team') }}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        Team members
+      </a>
+      {% endif %}
+    </nav>
+
+    <div class="nav-label nav-label-spaced">ACCOUNT</div>
+    <nav class="nav-links">
+      <a class="nav-link {% if request.endpoint=='profile' %}active{% endif %}" href="{{ url_for('profile') }}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        My account
+      </a>
+    </nav>
+
+    <div class="sidebar-bottom">
+      <a class="user-mini" href="{{ url_for('profile') }}">
+        <div class="avatar">{{ session.display_name[:1]|upper }}</div>
+        <div>
+          <strong>{{ session.display_name }}</strong>
+          <small>{{ session.role|title }}</small>
+        </div>
+      </a>
+      <a class="nav-link logout-link" href="{{ url_for('logout') }}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        Sign out
+      </a>
+    </div>
+  </aside>
+
+  <main class="main-area">
+    <header class="topbar">
+      <button class="icon-btn menu-btn" id="menuToggle" aria-label="Open menu">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <div class="breadcrumb">xelp Workspace <span>/</span> <b>{% block page_name %}Dashboard{% endblock %}</b></div>
+      <div class="top-actions">
+        <!-- Live Focus Timer Pill -->
+        <div class="focus-timer-pill" id="topbarTimer" title="Live Work Focus Timer">
+          <svg class="timer-clock-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M5 3L2 6"/><path d="M22 6l-3-3"/><path d="M10 2h4"/></svg>
+          <span class="timer-display" id="topbarTimerDisplay">00:00:00</span>
+          <button type="button" class="timer-mini-btn js-timer-toggle" id="topbarTimerToggle" title="Start / Pause timer" aria-label="Start or pause timer">
+            <svg class="ico-play" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+            <svg class="ico-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+          </button>
+          <button type="button" class="timer-mini-btn js-timer-finish" data-entry-url="{{ url_for('new_entry') }}" title="Finish & fill Hours" aria-label="Finish and log hours">
+            <svg viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+          </button>
+        </div>
+
+        <form method="get" action="{{ url_for('history') }}" class="topbar-search" autocomplete="off">
+          <input type="search" name="q" placeholder="Search user or project..." value="{{ request.args.get('q', '') if request.endpoint=='history' else '' }}" aria-label="Quick search">
+        </form>
+
+        <a class="icon-btn notif-bell-btn" href="{{ url_for('notifications') }}" title="Notifications & Digest" aria-label="Notifications">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          {% if unread_notifications > 0 %}<span class="bell-dot">{{ unread_notifications }}</span>{% endif %}
+        </a>
+
+        <button class="icon-btn theme-btn" id="themeToggle" title="Toggle light/dark mode" aria-label="Toggle theme">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+        <a class="avatar small-avatar" href="{{ url_for('profile') }}" title="My account">{{ session.display_name[:1]|upper }}</a>
+      </div>
+    </header>
+
+    <section class="page-content">
+      {% with messages=get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          <div class="flash-wrap">
+            {% for category,message in messages %}
+              <div class="flash {{ category }}">
+                <span>{{ message }}</span>
+                <button type="button" class="flash-close" onclick="this.parentElement.remove()" aria-label="Close">×</button>
+              </div>
+            {% endfor %}
+          </div>
+        {% endif %}
+      {% endwith %}
+
+      {% block content %}{% endblock %}
+
+      <footer class="footer">xelp WorkTrack <span>·</span> Daily Work Update Management</footer>
+    </section>
+  </main>
+</div>
+
+<div class="toast-notice" id="toastNotice" role="status" aria-live="polite"></div>
+
+<!-- Entry Detail & Review Modal -->
+<div class="modal-overlay" id="detailModal" aria-hidden="true">
+  <div class="modal-card">
+    <div class="modal-header">
+      <div>
+        <span class="eyebrow" id="detailDate">DATE</span>
+        <h3 id="detailTitle">Work Update</h3>
+      </div>
+      <button type="button" class="icon-btn modal-close" data-close-modal="detailModal" aria-label="Close">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="detail-grid">
+        <div class="detail-item"><small>Employee</small><strong id="detailEmployee">—</strong></div>
+        <div class="detail-item"><small>Status</small><span id="detailStatus" class="status">—</span></div>
+        <div class="detail-item"><small>Count Range</small><strong id="detailRange">—</strong></div>
+        <div class="detail-item"><small>Completed</small><strong class="count-cell" id="detailCompleted">0</strong></div>
+        <div class="detail-item"><small>Hours Spent</small><strong id="detailHours">—</strong></div>
+        <div class="detail-item"><small>Task Type</small><strong id="detailTask">—</strong></div>
+        <div class="detail-item"><small>Admin Review</small><span id="detailReviewStatus" class="review-pill">—</span></div>
+      </div>
+      <div class="detail-block">
+        <small>Description</small>
+        <p id="detailDescription">No description provided.</p>
+      </div>
+      <div class="detail-block">
+        <small>Remarks / Notes</small>
+        <p id="detailRemarks">No remarks added.</p>
+      </div>
+      <div class="detail-block" id="detailReviewNoteBlock">
+        <small>Reviewer Feedback</small>
+        <p id="detailReviewNote">No review feedback yet.</p>
+      </div>
+
+      {% if session.role=='admin' %}
+      <form method="post" id="detailReviewForm" class="detail-review-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="next" id="detailReviewNext" value="history">
+        <div class="detail-review-row">
+          <select name="review_status" id="detailReviewSelect">
+            {% for rs in review_statuses %}
+            <option value="{{ rs }}">{{ rs }}</option>
+            {% endfor %}
+          </select>
+          <input type="text" name="review_note" id="detailReviewInput" placeholder="Optional feedback note...">
+          <button type="submit" class="btn primary btn-sm">Save review</button>
+        </div>
+      </form>
+      {% endif %}
+    </div>
+    <div class="modal-footer modal-footer-between">
+      <form method="post" id="detailDeleteForm" class="inline-form js-confirm-delete" data-confirm-title="this entry">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn danger">
+          <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>
+          Delete
+        </button>
+      </form>
+      <div class="modal-actions-right">
+        <a class="btn secondary" id="detailCloneLink" href="#">
+          <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+          Duplicate
+        </a>
+        <a class="btn secondary" id="detailEditLink" href="#">
+          <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+          Edit
+        </a>
+        <button type="button" class="btn primary" data-close-modal="detailModal">Done</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Delete Confirmation Modal -->
+<div class="modal-overlay" id="confirmModal" aria-hidden="true">
+  <div class="modal-card modal-sm">
+    <div class="modal-header">
+      <div>
+        <span class="eyebrow">CONFIRM ACTION</span>
+        <h3 id="confirmHeading">Confirm delete</h3>
+      </div>
+      <button type="button" class="icon-btn modal-close" data-close-modal="confirmModal" aria-label="Close">×</button>
+    </div>
+    <div class="modal-body">
+      <p class="modal-copy" id="confirmText">This item will be permanently removed and cannot be undone.</p>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn secondary" data-close-modal="confirmModal">Cancel</button>
+      <button type="button" class="btn danger" id="confirmSubmit">Delete</button>
+    </div>
+  </div>
+</div>
+
+<!-- Send Report via Email Modal -->
+<div class="modal-overlay" id="emailModal" aria-hidden="true">
+  <div class="modal-card">
+    <div class="modal-header">
+      <div>
+        <span class="eyebrow">SHARE PDF REPORT</span>
+        <h3>Send report via Email</h3>
+      </div>
+      <button type="button" class="icon-btn modal-close" data-close-modal="emailModal" aria-label="Close">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="pdf-attach-pill">
+        <span>
+          <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+          Attachment: <strong>worktrack-report.pdf</strong>
+        </span>
+        <a href="#" id="emailPdfPreviewLink" target="_blank" rel="noopener" class="text-link">Preview PDF →</a>
+      </div>
+      <div class="form-stack">
+        <label class="modal-field">Recipient Email (optional for Gmail/Mail app)
+          <input type="email" id="emailToInput" placeholder="e.g. manager@company.com">
+        </label>
+        <label class="modal-field">Subject
+          <input type="text" id="emailSubjectInput" value="xelp WorkTrack Report">
+        </label>
+        <label class="modal-field">Message
+          <textarea id="emailBodyInput" rows="4"></textarea>
+        </label>
+      </div>
+      <p class="modal-note" id="emailHintNote">
+        {% if smtp_configured %}
+          SMTP is active — click <strong>Send Email Now</strong> to send directly with the PDF attached, or use Gmail Web.
+        {% else %}
+          Clicking <strong>Open in Gmail</strong> downloads <code>worktrack-report.pdf</code> and opens Gmail compose ready to attach & send.
+        {% endif %}
+      </p>
+    </div>
+    <div class="modal-footer modal-footer-wrap">
+      {% if smtp_configured %}
+      <button type="button" class="btn primary" id="sendSmtpEmailBtn" data-url="{{ url_for('api_send_email') }}" data-csrf="{{ csrf_token }}">Send Email Now</button>
+      {% endif %}
+      <button type="button" class="btn {{ 'secondary' if smtp_configured else 'primary' }}" id="openGmailBtn">
+        <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+        Open in Gmail
+      </button>
+      <button type="button" class="btn secondary" id="openMailtoBtn">Mail App</button>
+      <button type="button" class="btn secondary" data-close-modal="emailModal">Close</button>
+    </div>
+  </div>
+</div>
+{% else %}
+  {% block auth_content %}{% endblock %}
+{% endif %}
+</body>
+</html>

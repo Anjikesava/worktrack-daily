@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>xelp WorkTrack Report</title>
+  <link rel="icon" href="{{ url_for('static', filename='img/xelp-logo.png') }}">
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; color: #182328; margin: 0; padding: 28px; background: #f4faf7; }
+    .toolbar { display: flex; justify-content: space-between; align-items: center; max-width: 1000px; margin: 0 auto 18px; gap: 12px; }
+    .btn { border: 1px solid #d5e5df; background: #fff; color: #182328; padding: 9px 16px; border-radius: 8px; font-weight: 700; font-size: 13px; cursor: pointer; text-decoration: none; }
+    .btn.primary { background: #14966f; border-color: #14966f; color: #fff; }
+    .sheet { max-width: 1000px; margin: 0 auto; background: #fff; border: 1px solid #dbeae4; border-radius: 14px; padding: 30px; }
+    .head { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #dbeae4; padding-bottom: 18px; margin-bottom: 20px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand img { height: 28px; }
+    .brand h1 { margin: 0; font-size: 20px; }
+    .meta { text-align: right; font-size: 12px; color: #5d7076; }
+    .user-box { background: #f4faf7; border: 1px solid #dbeae4; border-radius: 10px; padding: 14px 18px; margin-bottom: 18px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+    .user-box strong { font-size: 15px; }
+    .stats { display: flex; gap: 24px; margin-bottom: 18px; font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #e4eeea; vertical-align: top; }
+    th { background: #f4faf7; color: #5d7076; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.7px; }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .toolbar { display: none; }
+      .sheet { border: 0; padding: 0; max-width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <a class="btn" href="{{ url_for('history', **request.args) }}">← Back to Work history</a>
+    <button class="btn primary" onclick="window.print()">Print / Save as PDF</button>
+  </div>
+
+  <div class="sheet">
+    <div class="head">
+      <div class="brand">
+        <img src="{{ url_for('static', filename='img/xelp-logo.png') }}" alt="xelp">
+        <div>
+          <h1>WorkTrack Report</h1>
+          <small style="color:#5d7076">Daily Work Update Summary</small>
+        </div>
+      </div>
+      <div class="meta">
+        <div>Generated: {{ generated_at }}</div>
+        <div>Entries: {{ entries|length }}</div>
+      </div>
+    </div>
+
+    {% if matched_user %}
+    {% set mu = matched_user.user %}
+    {% set ms = matched_user.stats %}
+    <div class="user-box">
+      <div>
+        <strong>{{ mu.display_name }}</strong> (@{{ mu.username }}) · {{ mu.role|title }} · {{ 'Active' if mu.active else 'Inactive' }}
+      </div>
+      <div>
+        All-time: <strong>{{ '{:,}'.format(ms.completed) }}</strong> completed · <strong>{{ '%.1f'|format(ms.hours) }} hrs</strong>
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="stats">
+      <div>Updates shown: <strong>{{ entries|length }}</strong></div>
+      <div>Total completed: <strong>{{ '{:,}'.format(total_completed) }}</strong></div>
+      <div>Total hours: <strong>{{ '%.1f'|format(total_hours) }} hrs</strong></div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Employee</th>
+          <th>Project / Task</th>
+          <th>Description & Remarks</th>
+          <th>Range</th>
+          <th>Completed</th>
+          <th>Hours</th>
+          <th>Status</th>
+          <th>Review</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for e in entries %}
+        <tr>
+          <td>{{ e.work_date }}</td>
+          <td>{{ e.display_name }}</td>
+          <td><strong>{{ e.project }}</strong><br><small>{{ e.task_type }}</small></td>
+          <td>{{ e.description or '—' }}{% if e.remarks %}<br><small style="color:#5d7076">Note: {{ e.remarks }}</small>{% endif %}</td>
+          <td>{% if e.start_count is not none and e.end_count is not none %}{{ '{:,}'.format(e.start_count) }} → {{ '{:,}'.format(e.end_count) }}{% else %}Manual{% endif %}</td>
+          <td><strong>{{ '{:,}'.format(e.completed_count) }}</strong></td>
+          <td>{{ e.hours if e.hours is not none else '—' }}</td>
+          <td>{{ e.status }}</td>
+          <td>{{ e.review_status }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</body>
+</html>
+

@@ -1,0 +1,142 @@
+{% extends 'base.html' %}
+{% set editing = entry is not none %}
+{% set v = draft if draft is not none else entry %}
+{% block title %}{{ 'Edit' if editing else 'Add' }} work update{% endblock %}
+{% block page_name %}{{ 'Edit update' if editing else 'Add work update' }}{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <span class="eyebrow">WORK LOG</span>
+    <h1>{{ 'Edit work update' if editing else 'Add daily work update' }}</h1>
+    <p>Capture completed counts, hours via live focus timer, and notes accurately.</p>
+  </div>
+  <a class="btn secondary" href="{{ url_for('history') }}">
+    <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+    Back to history
+  </a>
+</div>
+
+<form method="post" class="panel entry-panel">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+  <div class="form-section">
+    <div class="section-title">
+      <span>01</span>
+      <div><h2>Work details</h2><p>Select date, project, task category, and status.</p></div>
+    </div>
+    <div class="field-grid">
+      <label>Work date
+        <input type="date" name="work_date" value="{{ v.work_date if v else today }}" required>
+      </label>
+      <label>Project name
+        <input name="project" list="projectList" value="{{ v.project if v else 'VideoXray' }}" placeholder="e.g. VideoXray" required>
+        <datalist id="projectList">
+          {% for p in projects %}
+          <option value="{{ p }}">
+          {% endfor %}
+        </datalist>
+      </label>
+      <label>Task type
+        <select name="task_type" id="taskTypeSelect" required>
+          <option value="">Select task</option>
+          {% for t in task_types %}
+          <option value="{{ t }}" {% if v and v.task_type==t %}selected{% endif %}>{{ t }}</option>
+          {% endfor %}
+          <option value="__custom__" {% if v and v.task_type=='__custom__' %}selected{% endif %}>+ Add new task type…</option>
+        </select>
+        <div class="custom-task-wrap" id="customTaskWrap" {% if not (v and v.task_type=='__custom__') %}hidden{% endif %}>
+          <input type="text" name="custom_task_type" id="customTaskInput" value="{{ draft.custom_task_type if draft else '' }}" placeholder="Enter new task type (e.g. .NET Development)" maxlength="80">
+          <button type="button" class="btn secondary btn-sm" id="addCustomTaskBtn" data-url="{{ url_for('api_add_task_type') }}" data-csrf="{{ csrf_token }}">Add</button>
+        </div>
+      </label>
+      <label>Work status
+        <select name="status">
+          {% for s in statuses %}
+          <option value="{{ s }}" {% if v and v.status==s %}selected{% elif not v and s=='Completed' %}selected{% endif %}>{{ s }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label class="span-2">Short description
+        <textarea name="description" rows="2" placeholder="Briefly describe today's work...">{{ v.description if v else '' }}</textarea>
+      </label>
+    </div>
+  </div>
+
+  <div class="form-section">
+    <div class="section-title">
+      <span>02</span>
+      <div><h2>Work count & Focus Timer</h2><p>Enter counts for automatic calculation and use the live stopwatch to fill hours spent.</p></div>
+    </div>
+
+    <div class="focus-timer-card">
+      <div class="focus-timer-info">
+        <span class="focus-timer-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M5 3L2 6"/><path d="M22 6l-3-3"/><path d="M10 2h4"/></svg>
+        </span>
+        <div>
+          <small>LIVE FOCUS STOPWATCH</small>
+          <strong class="timer-display" id="formTimerDisplay">00:00:00</strong>
+        </div>
+      </div>
+      <div class="focus-timer-btns">
+        <button type="button" class="btn primary btn-sm js-timer-toggle" id="formTimerToggle">
+          <svg class="btn-ico ico-play" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+          <svg class="btn-ico ico-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+          <span class="js-timer-label">Start Work</span>
+        </button>
+        <button type="button" class="btn secondary btn-sm js-timer-finish-here">
+          <svg class="btn-ico" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+          Finish & Fill Hours
+        </button>
+        <button type="button" class="btn secondary btn-sm js-timer-reset" title="Reset timer">
+          <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+          Reset
+        </button>
+      </div>
+    </div>
+
+    <div class="field-grid count-fields">
+      <label>Starting count
+        <input type="number" min="0" step="1" id="startCount" name="start_count" value="{{ v.start_count if v and v.start_count is not none else '' }}" placeholder="e.g. 14663">
+      </label>
+      <label>Ending count
+        <input type="number" min="0" step="1" id="endCount" name="end_count" value="{{ v.end_count if v and v.end_count is not none else '' }}" placeholder="e.g. 13959">
+      </label>
+
+      <div class="calculated-box">
+        <div>
+          <small>COMPLETED WORK</small>
+          <strong id="completedCount">{{ '{:,}'.format(entry.completed_count) if editing and not draft else '0' }}</strong>
+        </div>
+        <div class="calc-meta">
+          <span class="calc-badge" id="calcDirection">Manual or range</span>
+          <span>Automatic difference works upward or downward</span>
+        </div>
+      </div>
+
+      <label>Manual completed count <small class="field-note">Used only when start & end are blank</small>
+        <input type="number" min="0" step="1" name="manual_count" id="manualCount" value="{{ draft.manual_count if draft else (entry.completed_count if editing and entry.start_count is none and entry.end_count is none else '') }}" placeholder="Optional">
+      </label>
+      <label>Hours spent <small class="field-note">Auto-filled by timer or manual (0–24)</small>
+        <input type="number" min="0" max="24" step="0.01" id="hoursSpentInput" name="hours" value="{{ v.hours if v and v.hours is not none else '' }}" placeholder="e.g. 6.25">
+      </label>
+    </div>
+    <div class="calc-note">Tip: Either direction works seamlessly — e.g. 14,663 → 13,959 = 704 completed.</div>
+  </div>
+
+  <div class="form-section">
+    <div class="section-title">
+      <span>03</span>
+      <div><h2>Additional notes</h2><p>Add blockers, quality observations, or handover notes.</p></div>
+    </div>
+    <label>Remarks
+      <textarea name="remarks" rows="3" placeholder="Any additional details...">{{ v.remarks if v else '' }}</textarea>
+    </label>
+  </div>
+
+  <div class="form-actions">
+    <a class="btn secondary" href="{{ url_for('history') }}">Cancel</a>
+    <button class="btn primary" type="submit">{{ 'Save changes' if editing else 'Save work update' }} <span>→</span></button>
+  </div>
+</form>
+{% endblock %}

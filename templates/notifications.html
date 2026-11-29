@@ -1,0 +1,225 @@
+{% extends 'base.html' %}
+{% block title %}Notifications & Digest{% endblock %}
+{% block page_name %}Notifications & Digest{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <span class="eyebrow">ALERTS & AUTOMATION</span>
+    <h1>Notifications & Daily Email Reminder</h1>
+    <p>Set your personal daily reminder time, receive direct login links in your email, and view team alerts.</p>
+  </div>
+  {% if items %}
+  <form method="post" action="{{ url_for('mark_notifications_read') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit" class="btn secondary">
+      <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+      Mark all read
+    </button>
+  </form>
+  {% endif %}
+</div>
+
+<div class="content-grid equal-grid">
+  <!-- Personal Daily Email Reminder (Available for EVERY user) -->
+  <section class="panel">
+    <div class="panel-heading">
+      <div>
+        <h2>My Daily Email Reminder</h2>
+        <p>Get an email reminder with a direct link to log your work</p>
+      </div>
+      <span class="soft-pill">{{ 'SMTP Active' if smtp_configured else 'Configure SMTP' }}</span>
+    </div>
+
+    <form method="post" action="{{ url_for('update_personal_reminder') }}" class="form-stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label class="switch-row">
+        <input type="checkbox" name="personal_reminder_enabled" value="1" {% if me and me.personal_reminder_enabled %}checked{% endif %}>
+        <span><strong>Enable my daily reminder</strong><small class="sub-cell">Sends an email & alert if you haven't updated today</small></span>
+      </label>
+
+      <div class="field-grid">
+        <label>My Email Address
+          <input type="email" name="email" value="{{ me.email if me else '' }}" placeholder="you@gmail.com" required>
+        </label>
+        <label>My Reminder Time (Dynamic)
+          <input type="time" name="personal_reminder_time" value="{{ (me.personal_reminder_time if me and me.personal_reminder_time else (settings.reminder_time if settings else '19:00')) }}" required>
+        </label>
+      </div>
+
+      <div class="pdf-attach-pill">
+        <span>Direct Login Link in Email: <code style="font-size:11px;">{{ login_link }}</code></span>
+      </div>
+
+      <div class="share-actions-row">
+        <button type="submit" class="btn primary">
+          <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          Save My Reminder Time
+        </button>
+      </div>
+    </form>
+
+    <div class="run-now-box">
+      <small class="muted">Test right now — sends a reminder email with the direct login button to your email:</small>
+      <form method="post" action="{{ url_for('test_personal_reminder') }}" class="inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn secondary btn-sm">
+          <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+          Send Test Reminder to My Email
+        </button>
+      </form>
+    </div>
+  </section>
+
+  <!-- In-App Notifications Inbox -->
+  <section class="panel">
+    <div class="panel-heading">
+      <div>
+        <h2>Your Notifications</h2>
+        <p>Reminders, admin reviews, and daily summaries</p>
+      </div>
+      <span class="soft-pill">{{ unread_notifications }} unread</span>
+    </div>
+    {% if items %}
+    <div class="notif-list">
+      {% for n in items %}
+      <div class="notif-item {{ 'unread' if not n.is_read else '' }} kind-{{ n.kind }}">
+        <div class="notif-icon">
+          {% if n.kind == 'warning' %}
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          {% elif n.kind == 'success' %}
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          {% else %}
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          {% endif %}
+        </div>
+        <div class="notif-body">
+          <div class="notif-top">
+            <strong>{{ n.title }}</strong>
+            <small class="muted">{{ n.created_at[:16] }}</small>
+          </div>
+          <p>{{ n.message }}</p>
+          <div class="notif-actions">
+            {% if n.link %}
+            <a href="{{ n.link }}" class="text-link">Open →</a>
+            {% endif %}
+            {% if not n.is_read %}
+            <form method="post" action="{{ url_for('mark_notifications_read') }}" class="inline-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <input type="hidden" name="id" value="{{ n.id }}">
+              <button type="submit" class="link-button">Mark read</button>
+            </form>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state">
+      <strong>No notifications yet</strong>
+      <p>Daily reminders, review feedback, and scheduled digests appear here.</p>
+    </div>
+    {% endif %}
+  </section>
+</div>
+
+{% if session.role=='admin' and settings %}
+<div class="content-grid equal-grid">
+  <section class="panel">
+    <div class="panel-heading">
+      <div>
+        <h2>Team Daily Schedule</h2>
+        <p>Default reminder & PDF summary digest times for the team</p>
+      </div>
+      <span class="soft-pill">Admin</span>
+    </div>
+
+    <form method="post" action="{{ url_for('update_digest_settings') }}" class="form-stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+      <div class="schedule-block">
+        <label class="switch-row">
+          <input type="checkbox" name="reminder_enabled" value="1" {% if settings.reminder_enabled %}checked{% endif %}>
+          <span><strong>Team Default Reminder</strong><small class="sub-cell">For employees who haven't set a custom personal time</small></span>
+        </label>
+        <label>Default Reminder Time
+          <input type="time" name="reminder_time" value="{{ settings.reminder_time }}" required>
+        </label>
+      </div>
+
+      <div class="schedule-block">
+        <label class="switch-row">
+          <input type="checkbox" name="digest_enabled" value="1" {% if settings.digest_enabled %}checked{% endif %}>
+          <span><strong>Admin Daily Summary PDF Digest</strong><small class="sub-cell">Generates today's team PDF summary & emails Admin</small></span>
+        </label>
+        <label>Digest Time
+          <input type="time" name="digest_time" value="{{ settings.digest_time }}" required>
+        </label>
+        <label>Extra Digest Recipient Email (optional)
+          <input type="email" name="digest_email" value="{{ settings.digest_email or '' }}" placeholder="e.g. lead@xelp.com">
+        </label>
+      </div>
+
+      <label class="switch-row">
+        <input type="checkbox" name="skip_weekends" value="1" {% if settings.skip_weekends %}checked{% endif %}>
+        <span>Skip Saturdays & Sundays</span>
+      </label>
+
+      <button type="submit" class="btn primary full">Save Team Schedule</button>
+    </form>
+
+    <div class="run-now-box">
+      <small class="muted">Trigger team jobs manually:</small>
+      <div class="share-actions-row">
+        <form method="post" action="{{ url_for('run_digest_now') }}" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="job" value="reminder">
+          <button type="submit" class="btn secondary btn-sm">Send Team Reminders Now</button>
+        </form>
+        <form method="post" action="{{ url_for('run_digest_now') }}" class="inline-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="job" value="digest">
+          <button type="submit" class="btn secondary btn-sm">Send Daily Digest Now</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- SMTP Email Delivery Settings -->
+  <section class="panel">
+    <div class="panel-heading">
+      <div>
+        <h2>Email Delivery Setup (SMTP)</h2>
+        <p>Required to send real emails to Gmail / Outlook inboxes</p>
+      </div>
+      <span class="soft-pill">{{ 'Configured' if smtp_configured else 'Not Set' }}</span>
+    </div>
+
+    <form method="post" action="{{ url_for('update_smtp_settings') }}" class="form-stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="field-grid">
+        <label>SMTP Host
+          <input name="smtp_host" value="{{ settings.smtp_host or 'smtp.gmail.com' }}" placeholder="smtp.gmail.com" required>
+        </label>
+        <label>SMTP Port
+          <input type="number" name="smtp_port" value="{{ settings.smtp_port or 587 }}" required>
+        </label>
+      </div>
+      <label>Sender Email (Gmail / Workspace)
+        <input type="email" name="smtp_user" value="{{ settings.smtp_user or '' }}" placeholder="yourname@gmail.com" required>
+      </label>
+      <label>App Password <small class="field-note">For Gmail, use a 16-char Google App Password (leave blank to keep existing)</small>
+        <div class="pw-wrap">
+          <input type="password" name="smtp_pass" placeholder="{{ '•••••••••••• (saved)' if settings.smtp_pass else 'Enter SMTP / App Password' }}">
+          <button type="button" class="pw-toggle" aria-label="Show password">Show</button>
+        </div>
+      </label>
+      <label>From Display / Email (optional)
+        <input type="email" name="smtp_from" value="{{ settings.smtp_from or '' }}" placeholder="Same as Sender Email">
+      </label>
+      <button type="submit" class="btn primary full">Save Email Server Settings</button>
+    </form>
+  </section>
+</div>
+{% endif %}
+{% endblock %}

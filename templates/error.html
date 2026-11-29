@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+{% block title %}{{ code }}{% endblock %}
+{% block page_name %}Error {{ code }}{% endblock %}
+{% block content %}
+<div class="panel empty-state error-state">
+  <strong>{{ code }}</strong>
+  <h2>Something went wrong</h2>
+  <p>{{ message }}</p>
+  <a class="btn primary" href="{{ url_for('dashboard') }}">Back to dashboard</a>
+</div>
+{% endblock %}
+{% block auth_content %}
+<div class="auth-error-wrap">
+  <div class="panel empty-state error-state">
+    <strong>{{ code }}</strong>
+    <h2>Something went wrong</h2>
+    <p>{{ message }}</p>
+    <a class="btn primary" href="{{ url_for('login') }}">Back to sign in</a>
+  </div>
+</div>
+{% endblock %}

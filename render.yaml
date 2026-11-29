@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: worktrack-daily
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn wsgi:app --bind 0.0.0.0:$PORT --workers 2 --threads 4
+    healthCheckPath: /health
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      - key: SESSION_COOKIE_SECURE
+        value: "1"
+      - key: ALLOW_SIGNUP
+        value: "1"
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: ANJI_PASSWORD
+        sync: false
+      - key: BALAJI_PASSWORD
+        sync: false
+

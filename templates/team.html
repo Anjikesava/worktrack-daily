@@ -1,0 +1,146 @@
+{% extends 'base.html' %}
+{% block title %}Team members{% endblock %}
+{% block page_name %}Team members{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <span class="eyebrow">PEOPLE</span>
+    <h1>Team members</h1>
+    <p>Manage workspace accounts, emails, daily targets, access status, and password resets.</p>
+  </div>
+</div>
+
+<div class="content-grid team-grid">
+  <section class="panel table-panel">
+    <div class="panel-heading">
+      <div><h2>Workspace members</h2><p>Click a member to inspect their work updates</p></div>
+    </div>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>MEMBER</th><th>ROLE</th><th>UPDATES</th><th>COMPLETED</th><th>DAILY TARGET</th><th>ACCESS</th><th>MANAGE</th></tr>
+        </thead>
+        <tbody>
+          {% for m in members %}
+          <tr>
+            <td>
+              <a class="person-cell" href="{{ url_for('history', employee=m.id) }}" title="View {{ m.display_name }}'s updates">
+                <span class="avatar tiny">{{ m.display_name[:1]|upper }}</span>
+                <span><strong>{{ m.display_name }}</strong><small class="sub-cell">@{{ m.username }}{% if m.email %} · {{ m.email }}{% endif %}</small></span>
+              </a>
+            </td>
+            <td><span class="role-pill {{ m.role }}">{{ m.role|title }}</span></td>
+            <td>{{ m.entries }}</td>
+            <td class="count-cell">{{ '{:,}'.format(m.completed) }}</td>
+            <td class="muted">{{ '{:,}'.format(m.daily_target) }} · {{ '%.1f'|format(m.daily_hours_target) }}h</td>
+            <td><span class="status {{ 'completed' if m.active else 'blocked' }}">{{ 'Active' if m.active else 'Inactive' }}</span></td>
+            <td>
+              <div class="row-actions">
+                <a class="link-button" href="{{ url_for('history', employee=m.id) }}">Updates</a>
+                <button type="button" class="link-button js-open-target"
+                  data-user-name="{{ m.display_name }}"
+                  data-target-count="{{ m.daily_target }}"
+                  data-target-hours="{{ m.daily_hours_target }}"
+                  data-action="{{ url_for('update_member_target', user_id=m.id) }}">Target</button>
+                <button type="button" class="link-button js-open-reset" data-user-id="{{ m.id }}" data-user-name="{{ m.display_name }}" data-action="{{ url_for('reset_member_password', user_id=m.id) }}">Reset password</button>
+                {% if m.role=='employee' %}
+                <form method="post" action="{{ url_for('toggle_member', user_id=m.id) }}" class="inline-form">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <button class="link-button {{ 'danger-text' if m.active else '' }}">{{ 'Deactivate' if m.active else 'Activate' }}</button>
+                </form>
+                <form method="post" action="{{ url_for('delete_member', user_id=m.id) }}" class="inline-form js-confirm-delete" data-confirm-title="{{ m.display_name }}" data-confirm-message="Delete team member &quot;{{ m.display_name }}&quot; and their {{ m.entries }} work update(s)? This action cannot be undone.">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                  <button type="submit" class="link-button danger-text">Delete</button>
+                </form>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel add-member-panel">
+    <div class="panel-heading">
+      <div><h2>Add a member</h2><p>Create an employee login</p></div>
+    </div>
+    <form method="post" action="{{ url_for('add_member') }}" class="form-stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label>Display name<input name="display_name" placeholder="Full name" required></label>
+      <label>Username<input name="username" placeholder="e.g. employee01" required></label>
+      <label>Email address <small class="field-note">For daily reminder emails</small>
+        <input name="email" type="email" placeholder="employee@company.com">
+      </label>
+      <label>Temporary password
+        <div class="pw-wrap">
+          <input name="password" type="password" minlength="8" placeholder="At least 8 characters" required>
+          <button type="button" class="pw-toggle" aria-label="Show password">Show</button>
+        </div>
+      </label>
+      <button class="btn primary full" type="submit">Add team member →</button>
+    </form>
+  </section>
+</div>
+
+<!-- Reset Password Modal -->
+<div class="modal-overlay" id="resetModal" aria-hidden="true">
+  <div class="modal-card modal-sm">
+    <div class="modal-header">
+      <div>
+        <span class="eyebrow">SECURITY</span>
+        <h3>Reset password</h3>
+      </div>
+      <button type="button" class="icon-btn modal-close" data-close-modal="resetModal" aria-label="Close">×</button>
+    </div>
+    <form method="post" id="resetPasswordForm">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="modal-body">
+        <p class="modal-copy">Set a new password for <strong id="resetTargetName">member</strong>.</p>
+        <label class="modal-field">New password
+          <div class="pw-wrap">
+            <input name="new_password" type="password" minlength="8" placeholder="At least 8 characters" required>
+            <button type="button" class="pw-toggle" aria-label="Show password">Show</button>
+          </div>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn secondary" data-close-modal="resetModal">Cancel</button>
+        <button type="submit" class="btn primary">Update password</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Daily Target Modal -->
+<div class="modal-overlay" id="targetModal" aria-hidden="true">
+  <div class="modal-card modal-sm">
+    <div class="modal-header">
+      <div>
+        <span class="eyebrow">PRODUCTIVITY</span>
+        <h3>Set daily target</h3>
+      </div>
+      <button type="button" class="icon-btn modal-close" data-close-modal="targetModal" aria-label="Close">×</button>
+    </div>
+    <form method="post" id="targetForm">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="modal-body">
+        <p class="modal-copy">Update daily targets for <strong id="targetMemberName">member</strong>.</p>
+        <div class="form-stack">
+          <label class="modal-field">Daily output count target
+            <input type="number" min="0" step="1" name="daily_target" id="targetCountInput" required>
+          </label>
+          <label class="modal-field">Daily hours target
+            <input type="number" min="0" max="24" step="0.5" name="daily_hours_target" id="targetHoursInput" required>
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn secondary" data-close-modal="targetModal">Cancel</button>
+        <button type="submit" class="btn primary">Save target</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

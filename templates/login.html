@@ -1,0 +1,106 @@
+{% extends 'base.html' %}
+{% block title %}{{ 'Create account' if mode=='register' else 'Sign in' }}{% endblock %}
+{% block auth_content %}
+<div class="login-page">
+  <div class="login-art">
+    <div class="login-grid-bg"></div>
+    <div class="login-brand">
+      <span class="brand-logo-pill">
+        <img src="{{ url_for('static', filename='img/xelp-logo.png') }}" alt="xelp logo" class="brand-logo-img">
+      </span>
+      <span class="brand-title-light">WorkTrack</span>
+    </div>
+
+    <div class="art-copy">
+      <span class="eyebrow">YOUR TEAM. ONE WORKSPACE.</span>
+      <h1>Make every workday<br><em>count.</em></h1>
+      <p>Track daily work updates, collaborate seamlessly with your team, and export instant reports from anywhere.</p>
+
+      <div class="hero-visual-frame">
+        <img src="{{ url_for('static', filename='img/tech-hero.jpg') }}" alt="Connected Technology Workspace">
+        <div class="hero-visual-glow"></div>
+      </div>
+    </div>
+
+    <div class="art-orb orb-one"></div>
+    <div class="art-orb orb-two"></div>
+  </div>
+
+  <div class="login-panel">
+    <div class="login-topbar">
+      <div class="mobile-brand">
+        <span class="brand-logo-pill">
+          <img src="{{ url_for('static', filename='img/xelp-logo.png') }}" alt="xelp logo" class="brand-logo-img">
+        </span>
+        WorkTrack
+      </div>
+      <button class="icon-btn theme-btn" id="themeToggle" title="Toggle light/dark mode" aria-label="Toggle theme">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+      </button>
+    </div>
+
+    <div class="login-box">
+      {% if allow_signup %}
+      <div class="auth-tabs">
+        <a href="{{ url_for('login') }}" class="auth-tab {{ 'active' if mode!='register' else '' }}">Sign in</a>
+        <a href="{{ url_for('register') }}" class="auth-tab {{ 'active' if mode=='register' else '' }}">New user registration</a>
+      </div>
+      {% endif %}
+
+      <span class="eyebrow">{{ 'GET STARTED' if mode=='register' else 'WELCOME BACK' }}</span>
+      <h2>{{ 'Create your account' if mode=='register' else 'Sign in to your account' }}</h2>
+      <p class="muted">{{ 'Register as a team member to receive daily reminders and log updates.' if mode=='register' else 'Enter your credentials to access your team workspace.' }}</p>
+
+      {% with messages=get_flashed_messages(with_categories=true) %}
+        {% for category,message in messages %}
+          <div class="flash {{ category }}"><span>{{ message }}</span></div>
+        {% endfor %}
+      {% endwith %}
+
+      {% if mode=='register' %}
+      <form method="post" class="form-stack">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label>Full name<input name="display_name" placeholder="Your full name" required autofocus></label>
+        <label>Username<input name="username" autocomplete="username" placeholder="Choose a username" required></label>
+        <label>Email address<input name="email" type="email" autocomplete="email" placeholder="you@company.com" required></label>
+        <label>Password
+          <div class="pw-wrap">
+            <input name="password" type="password" minlength="8" autocomplete="new-password" placeholder="At least 8 characters" required>
+            <button type="button" class="pw-toggle" aria-label="Show password">Show</button>
+          </div>
+        </label>
+        <label>Confirm password
+          <div class="pw-wrap">
+            <input name="confirm_password" type="password" minlength="8" autocomplete="new-password" placeholder="Repeat password" required>
+            <button type="button" class="pw-toggle" aria-label="Show password">Show</button>
+          </div>
+        </label>
+        <button class="btn primary full" type="submit">Create account <span>→</span></button>
+      </form>
+      <div class="login-hint">Already have an account? <a class="text-link" href="{{ url_for('login') }}">Sign in</a></div>
+      {% else %}
+      <form method="post" class="form-stack">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="next" value="{{ next_url or '' }}">
+        <label>Username<input name="username" autocomplete="username" placeholder="Enter username" required autofocus></label>
+        <label>Password
+          <div class="pw-wrap">
+            <input name="password" type="password" autocomplete="current-password" placeholder="Enter password" required>
+            <button type="button" class="pw-toggle" aria-label="Show password">Show</button>
+          </div>
+        </label>
+        <button class="btn primary full" type="submit">Sign in <span>→</span></button>
+      </form>
+      <div class="login-hint">
+        {% if allow_signup %}
+          Don't have an account? <a class="text-link" href="{{ url_for('register') }}">Register new user</a>
+        {% else %}
+          xelp Team Workspace · Secure sign in
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,110 @@
+{% extends 'base.html' %}
+{% block title %}Monthly Timesheet{% endblock %}
+{% block page_name %}Monthly Timesheet{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <span class="eyebrow">ATTENDANCE & SUMMARY</span>
+    <h1>Monthly Timesheet</h1>
+    <p>{{ month_label }} · Working days, leave days, missed weekdays ({{ elapsed_weekdays }} elapsed), and daily averages.</p>
+  </div>
+  <div class="heading-actions">
+    <a class="btn secondary" href="{{ url_for('timesheet_export_pdf', month=month, employee=selected_employee) }}">
+      <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 18 15 15"/></svg>
+      Monthly PDF
+    </a>
+    <a class="btn secondary" href="{{ url_for('timesheet_export_xlsx', month=month, employee=selected_employee) }}">
+      <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+      Monthly Excel
+    </a>
+  </div>
+</div>
+
+<form method="get" class="panel filters">
+  <label>Select month
+    <input type="month" name="month" value="{{ month }}">
+  </label>
+  {% if session.role=='admin' %}
+  <label>Employee
+    <select name="employee">
+      <option value="">All active employees</option>
+      {% for u in employees %}
+      <option value="{{ u.id }}" {% if selected_employee==u.id|string %}selected{% endif %}>{{ u.display_name }} (@{{ u.username }})</option>
+      {% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  <div class="filter-btns">
+    <button class="btn primary" type="submit">
+      <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+      View Sheet
+    </button>
+  </div>
+</form>
+
+<section class="panel table-panel">
+  <div class="panel-heading">
+    <div>
+      <h2>Attendance & Output Summary ({{ month_label }})</h2>
+      <p>Green = Worked · Indigo = On Leave · Red = Missed Weekday</p>
+    </div>
+  </div>
+  {% if rows %}
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>EMPLOYEE</th>
+          <th>WORKING DAYS</th>
+          <th>ON LEAVE</th>
+          <th>MISSED DAYS</th>
+          <th>ENTRIES</th>
+          <th>TOTAL OUTPUT</th>
+          <th>TOTAL HOURS</th>
+          <th>DAILY AVG</th>
+          <th>MONTH CALENDAR</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td>
+            <a class="person-cell" href="{{ url_for('history', employee=r.user.id) }}">
+              <span class="avatar tiny">{{ r.user.display_name[:1]|upper }}</span>
+              <span><strong>{{ r.user.display_name }}</strong><small class="sub-cell">@{{ r.user.username }}</small></span>
+            </a>
+          </td>
+          <td><span class="status completed">{{ r.working_days }} day(s)</span></td>
+          <td><span class="status on-leave">{{ r.leave_days }} day(s)</span></td>
+          <td>
+            {% if r.missed_days > 0 %}
+            <span class="status blocked">{{ r.missed_days }} day(s)</span>
+            {% else %}
+            <span class="status completed">0</span>
+            {% endif %}
+          </td>
+          <td>{{ r.total_entries }}</td>
+          <td class="count-cell">{{ '{:,}'.format(r.total_completed) }}</td>
+          <td><strong>{{ '%.1f'|format(r.total_hours) }} hrs</strong></td>
+          <td class="muted">{{ '{:,.0f}'.format(r.avg_completed) }} / {{ '%.1f'|format(r.avg_hours) }}h</td>
+          <td>
+            <div class="month-strip">
+              {% for c in r.day_cells %}
+              <span class="day-dot st-{{ c.status }}" title="{{ c.date }}: {{ c.status|title }}{% if c.completed or c.hours %} ({{ '{:,}'.format(c.completed) }} done, {{ c.hours }}h){% endif %}">{{ c.day }}</span>
+              {% endfor %}
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <strong>No employees found</strong>
+    <p>Add active employees in Team members to view monthly timesheets.</p>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}
+

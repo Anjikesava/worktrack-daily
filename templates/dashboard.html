@@ -1,0 +1,356 @@
+{% extends 'base.html' %}
+{% block title %}Dashboard{% endblock %}
+{% block page_name %}Dashboard{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div>
+    <span class="eyebrow">OVERVIEW</span>
+    <h1>Good day, {{ session.display_name.split()[0] }} <span class="wave">✦</span></h1>
+    <p>{{ "Here's your team's live productivity snapshot." if session.role=='admin' else "Here's what's happening with your work today." }}</p>
+  </div>
+  <div class="heading-actions">
+    <form method="get" class="inline-project-filter">
+      <select name="project" onchange="this.form.submit()" aria-label="Filter dashboard by project">
+        <option value="">All projects</option>
+        {% for p in projects %}
+        <option value="{{ p }}" {% if selected_project==p %}selected{% endif %}>{{ p }}</option>
+        {% endfor %}
+      </select>
+    </form>
+    <a class="btn secondary" href="{{ url_for('export_pdf', project=selected_project) if selected_project else url_for('export_pdf') }}">
+      <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 18 15 15"/></svg>
+      PDF
+    </a>
+    <a class="btn secondary" href="{{ url_for('export_xlsx', project=selected_project) if selected_project else url_for('export_xlsx') }}">
+      <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+      Excel
+    </a>
+    <a class="btn primary" href="{{ url_for('new_entry') }}">
+      <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      Add work update
+    </a>
+  </div>
+</div>
+
+{% if session.role=='admin' and missed_today %}
+<div class="panel alert-banner">
+  <div class="alert-banner-info">
+    <span class="alert-dot">!</span>
+    <div>
+      <strong>{{ missed_today|length }} team member(s) haven't logged today's update ({{ today }}):</strong>
+      <div class="missed-chips">
+        {% for m in missed_today %}
+        <span class="missed-chip">
+          <a href="{{ url_for('history', employee=m.id) }}" title="View {{ m.display_name }}'s work history">{{ m.display_name }} (@{{ m.username }})</a>
+          <a class="remind-wa" href="https://wa.me/?text={{ ('Hi ' ~ m.display_name ~ ', please submit your daily work update on xelp WorkTrack for ' ~ today ~ '.')|urlencode }}" target="_blank" rel="noopener" title="Remind on WhatsApp">💬</a>
+        </span>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<div class="stat-grid">
+  <article class="stat-card accent-blue">
+    <div class="stat-top"><span>Total completed</span><span class="stat-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="20 6 9 17 4 12"/></svg></span></div>
+    <div class="stat-number">{{ '{:,}'.format(totals.completed) }}</div>
+    <div class="stat-foot">{{ selected_project if selected_project else 'Across all recorded updates' }}</div>
+  </article>
+  <article class="stat-card accent-green">
+    <div class="stat-top"><span>Today's completed</span><span class="stat-icon green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg></span></div>
+    <div class="stat-number">{{ '{:,}'.format(today_totals.completed) }}</div>
+    <div class="stat-foot">{{ today_totals.entries }} update(s) logged today</div>
+  </article>
+  <article class="stat-card accent-purple">
+    <div class="stat-top"><span>This week's output</span><span class="stat-icon purple"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></span></div>
+    <div class="stat-number">{{ '{:,}'.format(week_totals.completed) }}</div>
+    <div class="stat-foot">Since Monday</div>
+  </article>
+  <article class="stat-card accent-amber">
+    <div class="stat-top"><span>Logged hours</span><span class="stat-icon amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg></span></div>
+    <div class="stat-number">{{ '%.1f'|format(totals.hours) }}<small> hrs</small></div>
+    <div class="stat-foot">{{ totals.entries }} total work entries</div>
+  </article>
+</div>
+
+<!-- Daily Target & Standup Summary Bar -->
+<div class="content-grid equal-grid">
+  <section class="panel">
+    <div class="panel-heading">
+      <div>
+        <h2>Your daily target</h2>
+        <p>Personal progress for {{ today }}</p>
+      </div>
+      <a class="text-link" href="{{ url_for('profile') }}">Adjust target →</a>
+    </div>
+    <div class="breakdown-list">
+      <div class="breakdown-row">
+        <div class="breakdown-head">
+          <span><strong>Output target</strong> <small class="muted">· {{ '{:,}'.format(my_today.completed) }} / {{ '{:,}'.format(daily_target) }}</small></span>
+          <strong class="count-cell">{{ target_pct }}%</strong>
+        </div>
+        <div class="progress-track"><div class="progress-fill" style="width: {{ target_pct }}%"></div></div>
+      </div>
+      <div class="breakdown-row">
+        <div class="breakdown-head">
+          <span><strong>Hours target</strong> <small class="muted">· {{ '%.1f'|format(my_today.hours) }} / {{ '%.1f'|format(daily_hours_target) }} hrs</small></span>
+          <strong class="count-cell">{{ hours_pct }}%</strong>
+        </div>
+        <div class="progress-track"><div class="progress-fill green-fill" style="width: {{ hours_pct }}%"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-heading">
+      <div>
+        <h2>EOD Standup Summary</h2>
+        <p>Share today's work summary in 1 click</p>
+      </div>
+      <span class="soft-pill">Quick share</span>
+    </div>
+    <div class="share-actions-row">
+      <a class="btn secondary btn-sm" href="{{ url_for('export_pdf', **{'from': today, 'to': today}) }}">
+        <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+        Download PDF
+      </a>
+      <button type="button" class="btn secondary btn-sm share-wa js-share-whatsapp"
+        data-pdf-url="{{ url_for('export_pdf', **{'from': today, 'to': today}) }}"
+        data-caption="{{ 'xelp WorkTrack Daily Report (' ~ today ~ ') - ' ~ today_totals.entries ~ ' update(s), ' ~ ('{:,}'.format(today_totals.completed)) ~ ' completed. Please check the attached PDF.' }}">
+        <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+        WhatsApp (PDF)
+      </button>
+      <button type="button" class="btn secondary btn-sm share-mail js-open-email"
+        data-pdf-url="{{ url_for('export_pdf', **{'from': today, 'to': today}) }}"
+        data-pdf-inline="{{ url_for('export_pdf', inline=1, **{'from': today, 'to': today}) }}"
+        data-subject="{{ 'xelp WorkTrack Daily Report - ' ~ today }}"
+        data-body="{{ 'Hi,\n\nPlease find the attached xelp WorkTrack PDF report for ' ~ today ~ ' (' ~ today_totals.entries ~ ' update(s), ' ~ ('{:,}'.format(today_totals.completed)) ~ ' completed).\n\nSummary:\n' ~ today_summary_text }}"
+        data-filters='{{ {"from": today, "to": today}|tojson }}'>
+        <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+        Email (PDF)
+      </button>
+      <button type="button" class="btn secondary btn-sm js-copy-text" data-copy-target="dashboardSummaryText">
+        <svg class="btn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        Copy
+      </button>
+    </div>
+    <textarea id="dashboardSummaryText" class="sr-only-copy" readonly>{{ today_summary_text }}</textarea>
+  </section>
+</div>
+
+<div class="content-grid">
+  <section class="panel chart-panel">
+    <div class="panel-heading">
+      <div>
+        <h2>Weekly work progress</h2>
+        <p>Completed output · Last 7 days</p>
+      </div>
+      <span class="soft-pill">7-day trend</span>
+    </div>
+    <div class="chart-area">
+      <div class="y-labels" id="chartYLabels"><span>—</span><span>—</span><span>0</span></div>
+      <div class="bars" id="weeklyChart" data-values='{{ chart_values|tojson }}' data-labels='{{ chart_labels|tojson }}'></div>
+    </div>
+  </section>
+
+  <section class="panel quick-panel">
+    <div class="panel-heading">
+      <div>
+        <h2>30-day activity heatmap</h2>
+        <p>Daily output consistency</p>
+      </div>
+      <div class="heat-legend">
+        <small>Less</small>
+        <span class="heat-cell lvl-0"></span>
+        <span class="heat-cell lvl-1"></span>
+        <span class="heat-cell lvl-2"></span>
+        <span class="heat-cell lvl-3"></span>
+        <span class="heat-cell lvl-4"></span>
+        <small>More</small>
+      </div>
+    </div>
+    <div class="heatmap-grid">
+      {% for day in heatmap_days %}
+      <div class="heat-cell lvl-{{ day.level }}" title="{{ day.label }} ({{ day.date }}): {{ '{:,}'.format(day.count) }} completed"></div>
+      {% endfor %}
+    </div>
+    <div class="heatmap-quick-links">
+      <a class="quick-action" href="{{ url_for('new_entry') }}">
+        <span class="quick-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></span>
+        <span><strong>Add daily update</strong><small>Record completed work & hours</small></span>
+        <b>→</b>
+      </a>
+      <a class="quick-action" href="{{ url_for('history') }}">
+        <span class="quick-icon purple"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span>
+        <span><strong>Search user / history</strong><small>Find user updates, share via Mail & WhatsApp</small></span>
+        <b>→</b>
+      </a>
+    </div>
+  </section>
+</div>
+
+{% if task_breakdown or project_breakdown or team_stats %}
+<div class="content-grid equal-grid">
+  {% if task_breakdown %}
+  <section class="panel">
+    <div class="panel-heading">
+      <div>
+        <h2>Output by task type</h2>
+        <p>Top categories across recorded entries</p>
+      </div>
+    </div>
+    <div class="breakdown-list">
+      {% for t in task_breakdown %}
+      <div class="breakdown-row">
+        <div class="breakdown-head">
+          <span><strong>{{ t.task_type }}</strong> <small class="muted">· {{ t.entries }} entry(s)</small></span>
+          <strong class="count-cell">{{ '{:,}'.format(t.completed) }}</strong>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" style="width: {{ ((t.completed / max_task_total) * 100)|round(1) }}%"></div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
+  {% if session.role=='admin' and team_stats %}
+  <section class="panel">
+    <div class="panel-heading">
+      <div>
+        <h2>Team output snapshot</h2>
+        <p>Click any member to view their updates</p>
+      </div>
+      <a class="text-link" href="{{ url_for('team') }}">Manage →</a>
+    </div>
+    <div class="breakdown-list">
+      {% for m in team_stats %}
+      <div class="breakdown-row">
+        <div class="breakdown-head">
+          <a class="person-cell text-link-reset" href="{{ url_for('history', employee=m.id) }}">
+            <span class="avatar tiny">{{ m.display_name[:1]|upper }}</span>
+            <span><strong>{{ m.display_name }}</strong> <small class="muted">· Today: {{ '{:,}'.format(m.today_completed) }} / {{ '{:,}'.format(m.daily_target) }}</small></span>
+          </a>
+          <strong class="count-cell">{{ '{:,}'.format(m.total_completed) }}</strong>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill green-fill" style="width: {{ ((m.total_completed / max_team_total) * 100)|round(1) }}%"></div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% elif project_breakdown %}
+  <section class="panel">
+    <div class="panel-heading">
+      <div>
+        <h2>Output by project</h2>
+        <p>Distribution across projects</p>
+      </div>
+    </div>
+    <div class="breakdown-list">
+      {% for p in project_breakdown %}
+      <div class="breakdown-row">
+        <div class="breakdown-head">
+          <a href="{{ url_for('dashboard', project=p.project) }}"><strong>{{ p.project }}</strong> <small class="muted">· {{ p.entries }} entry(s)</small></a>
+          <strong class="count-cell">{{ '{:,}'.format(p.completed) }}</strong>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill green-fill" style="width: {{ ((p.completed / max_project_total) * 100)|round(1) }}%"></div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endif %}
+
+<section class="panel table-panel">
+  <div class="panel-heading">
+    <div>
+      <h2>Recent work updates</h2>
+      <p>Inspect, review, duplicate, edit, or delete recent updates</p>
+    </div>
+    <a class="text-link" href="{{ url_for('history') }}">View all updates →</a>
+  </div>
+  {% if recent %}
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>DATE</th>
+          {% if session.role=='admin' %}<th>EMPLOYEE</th>{% endif %}
+          <th>PROJECT / TASK</th>
+          <th>COMPLETED</th>
+          <th>HOURS</th>
+          <th>STATUS</th>
+          <th>REVIEW</th>
+          <th>ACTIONS</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for e in recent %}
+        <tr>
+          <td>{{ e.work_date }}</td>
+          {% if session.role=='admin' %}
+          <td><a class="person-cell" href="{{ url_for('history', employee=e.user_id) }}"><span class="avatar tiny">{{ e.display_name[:1]|upper }}</span>{{ e.display_name }}</a></td>
+          {% endif %}
+          <td>
+            <strong>{{ e.project }}</strong>
+            <small class="sub-cell">{{ e.task_type }}{% if e.description %} · {{ e.description[:40] }}{% if e.description|length > 40 %}…{% endif %}{% endif %}</small>
+          </td>
+          <td class="count-cell">{{ '{:,}'.format(e.completed_count) }}</td>
+          <td>{{ e.hours if e.hours is not none else '—' }}</td>
+          <td><span class="status {{ e.status|lower|replace(' ','-') }}">{{ e.status }}</span></td>
+          <td><span class="review-pill {{ e.review_status|lower|replace(' ','-') }}">{{ e.review_status }}</span></td>
+          <td>
+            <div class="row-actions">
+              <button type="button" class="action-icon-btn js-view-entry" title="View & Review"
+                data-date="{{ e.work_date }}" data-project="{{ e.project }}" data-task="{{ e.task_type }}"
+                data-employee="{{ e.display_name }}" data-status="{{ e.status }}"
+                data-range="{% if e.start_count is not none and e.end_count is not none %}{{ '{:,}'.format(e.start_count) }} → {{ '{:,}'.format(e.end_count) }}{% else %}Manual entry{% endif %}"
+                data-completed="{{ '{:,}'.format(e.completed_count) }}"
+                data-hours="{{ e.hours if e.hours is not none else '—' }}" data-description="{{ e.description or '' }}"
+                data-remarks="{{ e.remarks or '' }}"
+                data-review-status="{{ e.review_status }}"
+                data-review-note="{{ e.review_note or '' }}"
+                data-review-url="{{ url_for('review_entry', entry_id=e.id) }}"
+                data-review-next="dashboard"
+                data-clone-url="{{ url_for('new_entry', clone=e.id) }}"
+                data-edit-url="{{ url_for('edit_entry', entry_id=e.id) }}"
+                data-delete-url="{{ url_for('delete_entry', entry_id=e.id) }}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+              <a class="action-icon-btn" href="{{ url_for('new_entry', clone=e.id) }}" title="Duplicate for today" aria-label="Duplicate">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              </a>
+              <a class="action-icon-btn" href="{{ url_for('edit_entry', entry_id=e.id) }}" title="Edit" aria-label="Edit">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+              </a>
+              <form method="post" action="{{ url_for('delete_entry', entry_id=e.id) }}" class="inline-form js-confirm-delete" data-confirm-title="{{ e.project }} ({{ e.work_date }})">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <input type="hidden" name="next" value="dashboard">
+                <button type="submit" class="action-icon-btn danger-btn" title="Delete" aria-label="Delete">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+                </button>
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <span>▤</span>
+    <strong>No work updates yet</strong>
+    <p>Add your first daily update to bring your dashboard charts to life.</p>
+    <a class="btn primary" href="{{ url_for('new_entry') }}">＋ Add work update</a>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}
