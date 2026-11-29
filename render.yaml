@@ -16,8 +16,8 @@ services:
       - key: APP_TIMEZONE
         value: "Asia/Kolkata"
       - key: ADMIN_PASSWORD
-        sync: Admin@12345
+        sync: false
       - key: ANJI_PASSWORD
-        sync: Team@12345
+        sync: false
       - key: BALAJI_PASSWORD
-        sync:Team@12345
+        sync: false
