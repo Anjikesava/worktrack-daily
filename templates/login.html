@@ -59,7 +59,7 @@
       {% endwith %}
 
       {% if mode=='register' %}
-      <form method="post" class="form-stack">
+      <form method="post" class="form-stack" onsubmit="var b=this.querySelector('button[type=submit]');if(b){b.disabled=true;}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <label>Full name<input name="display_name" placeholder="Your full name" required autofocus></label>
         <label>Username<input name="username" autocomplete="username" placeholder="Choose a username" required></label>
@@ -107,10 +107,10 @@
       </form>
       <div class="login-hint"><a class="text-link" href="{{ url_for('login') }}">Back to sign in</a></div>
       {% else %}
-      <form method="post" class="form-stack">
+      <form method="post" class="form-stack" onsubmit="var b=this.querySelector('button[type=submit]');if(b){b.disabled=true;}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="next" value="{{ next_url or '' }}">
-        <label>Username<input name="username" autocomplete="username" placeholder="Enter username" required autofocus></label>
+        <label>Username or Email<input name="username" autocomplete="username" placeholder="Enter username or email" required autofocus></label>
         <label>
           <span class="label-row">
             <span>Password</span>

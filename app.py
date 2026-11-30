@@ -523,6 +523,12 @@ def verify_csrf():
         expected = session.get('_csrf_token', '')
         provided = request.form.get('csrf_token') or request.headers.get('X-CSRF-Token', '')
         if not expected or not provided or not hmac.compare_digest(expected, provided):
+            if provided and request.endpoint in ('login', 'register') and session.get('user_id') and current_user():
+                return redirect(url_for('dashboard'))
+            if provided and request.endpoint in ('login', 'register', 'forgot_password', 'reset_password'):
+                session.pop('_csrf_token', None)
+                flash('Session refreshed — please submit the form again.', 'error')
+                return redirect(request.url)
             abort(403)
 
 
