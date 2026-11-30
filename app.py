@@ -1,5 +1,6 @@
 import calendar
 import csv
+import hashlib
 import hmac
 import io
 import math
@@ -247,8 +248,17 @@ def init_db():
             last_reminder_date TEXT DEFAULT '',
             last_digest_date TEXT DEFAULT ''
         );
+        CREATE TABLE IF NOT EXISTS password_resets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            token_hash TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            used INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
         CREATE INDEX IF NOT EXISTS idx_entries_user_date ON work_entries(user_id, work_date);
         CREATE INDEX IF NOT EXISTS idx_notif_user_read ON notifications(user_id, is_read);
+        CREATE INDEX IF NOT EXISTS idx_reset_token ON password_resets(token_hash);
         ''')
         _ensure_column(con, 'users', 'email', "TEXT DEFAULT ''")
         _ensure_column(con, 'users', 'daily_target', 'INTEGER NOT NULL DEFAULT 500')
@@ -961,6 +971,144 @@ def register():
 def logout():
     session.clear()
     return redirect(url_for('login'))
+
+
+def _build_reset_email(display_name, reset_url):
+    plain = (
+        f"Hi {display_name},\n\n"
+        "We received a request to reset your xelp WorkTrack password.\n\n"
+        f"Click this link within 30 minutes to set a new password:\n{reset_url}\n\n"
+        "If you did not request this, you can safely ignore this email.\n\n"
+        "Thanks,\nxelp WorkTrack"
+    )
+    safe_name = xml_escape(display_name)
+    safe_url = xml_escape(reset_url)
+    html = (
+        '<div style="font-family:Segoe UI,Arial,sans-serif;background:#eef7f4;padding:28px;">'
+        '<div style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #dbeae4;border-radius:14px;overflow:hidden;">'
+        '<div style="background:#14966f;color:#ffffff;padding:18px 24px;font-size:18px;font-weight:700;">'
+        '{xelp} WorkTrack · Password Reset'
+        '</div>'
+        '<div style="padding:24px;color:#182328;line-height:1.6;font-size:14px;">'
+        f'<p style="margin:0 0 12px;">Hi <strong>{safe_name}</strong>,</p>'
+        '<p style="margin:0 0 18px;">Click the button below to reset your password. This link expires in <strong>30 minutes</strong>.</p>'
+        f'<p style="margin:0 0 22px;"><a href="{safe_url}" style="display:inline-block;background:#14966f;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:9px;font-weight:700;">Reset My Password →</a></p>'
+        f'<p style="margin:0 0 8px;font-size:12px;color:#5d7076;">Direct link: <a href="{safe_url}" style="color:#14966f;">{safe_url}</a></p>'
+        '<p style="margin:0;font-size:12px;color:#5d7076;">If you did not request this, you can safely ignore this email.</p>'
+        '</div></div></div>'
+    )
+    return plain, html
+
+
+@app.route('/forgot-password', methods=['GET', 'POST'])
+def forgot_password():
+    if current_user():
+        return redirect(url_for('dashboard'))
+    if request.method == 'POST':
+        _capture_app_url()
+        identifier = request.form.get('identifier', '').strip().lower()
+        if not identifier:
+            flash('Enter your username or email address.', 'error')
+            return render_template('login.html', mode='forgot')
+
+        with db() as con:
+            user = con.execute(
+                'SELECT * FROM users WHERE active=1 AND (LOWER(username)=? OR LOWER(email)=?) LIMIT 1',
+                (identifier, identifier),
+            ).fetchone()
+            if user:
+                if _smtp_configured() and user['email']:
+                    raw_token = secrets.token_urlsafe(32)
+                    token_hash = hashlib.sha256(raw_token.encode('utf-8')).hexdigest()
+                    expires_at = (datetime.utcnow() + timedelta(minutes=30)).isoformat()
+                    con.execute('UPDATE password_resets SET used=1 WHERE user_id=? AND used=0', (user['id'],))
+                    con.execute(
+                        'INSERT INTO password_resets(user_id, token_hash, expires_at) VALUES(?,?,?)',
+                        (user['id'], token_hash, expires_at),
+                    )
+                    reset_url = f"{_get_app_base_url(con)}/reset-password/{raw_token}"
+                    plain, html = _build_reset_email(user['display_name'], reset_url)
+                    ok, err = _send_smtp_mail(
+                        user['email'],
+                        'xelp WorkTrack - Reset Your Password',
+                        plain,
+                        html_body=html,
+                    )
+                    if ok:
+                        flash('If an account matches that username or email, a password reset link has been sent to its email address.', 'success')
+                    else:
+                        flash(f'Could not send reset email ({err}). Your Workspace Admin has been notified.', 'error')
+                        admins = con.execute("SELECT id FROM users WHERE role='admin' AND active=1").fetchall()
+                        for a in admins:
+                            _add_notification(
+                                con,
+                                a['id'],
+                                'Password Reset Requested',
+                                f"{user['display_name']} (@{user['username']}) requested a password reset (email delivery failed).",
+                                kind='warning',
+                                link=url_for('team'),
+                            )
+                else:
+                    admins = con.execute("SELECT id FROM users WHERE role='admin' AND active=1").fetchall()
+                    for a in admins:
+                        _add_notification(
+                            con,
+                            a['id'],
+                            'Password Reset Requested',
+                            f"{user['display_name']} (@{user['username']}) requested a password reset.",
+                            kind='warning',
+                            link=url_for('team'),
+                        )
+                    flash(
+                        'Password reset request sent to your Workspace Admin. (Admin can reset it in Team members, or configure SMTP for email reset links.)',
+                        'success',
+                    )
+            else:
+                flash('If an account matches that username or email, a password reset link has been sent.', 'success')
+        return redirect(url_for('login'))
+    return render_template('login.html', mode='forgot')
+
+
+@app.route('/reset-password/<token>', methods=['GET', 'POST'])
+def reset_password(token):
+    if current_user():
+        return redirect(url_for('dashboard'))
+    token_hash = hashlib.sha256(token.encode('utf-8')).hexdigest()
+    now_iso = datetime.utcnow().isoformat()
+    with db() as con:
+        row = con.execute(
+            '''SELECT r.id AS reset_id, r.user_id, r.expires_at, u.username, u.display_name
+               FROM password_resets r
+               JOIN users u ON u.id = r.user_id
+               WHERE r.token_hash=? AND r.used=0 AND u.active=1''',
+            (token_hash,),
+        ).fetchone()
+        if not row or row['expires_at'] <= now_iso:
+            flash('This password reset link is invalid or has expired. Please request a new one.', 'error')
+            return redirect(url_for('forgot_password'))
+
+        if request.method == 'POST':
+            new_pw = request.form.get('password', '')
+            confirm_pw = request.form.get('confirm_password', '')
+            if len(new_pw) < 8:
+                flash('Password must be at least 8 characters.', 'error')
+                return render_template('login.html', mode='reset', reset_user=row)
+            if new_pw != confirm_pw:
+                flash('Passwords do not match.', 'error')
+                return render_template('login.html', mode='reset', reset_user=row)
+            con.execute('UPDATE users SET password_hash=? WHERE id=?', (generate_password_hash(new_pw), row['user_id']))
+            con.execute('UPDATE password_resets SET used=1 WHERE user_id=?', (row['user_id'],))
+            _add_notification(
+                con,
+                row['user_id'],
+                'Password Reset Successful',
+                'Your WorkTrack password was changed via reset link.',
+                kind='success',
+                link='/profile',
+            )
+            flash('Your password has been reset! Please sign in with your new password.', 'success')
+            return redirect(url_for('login'))
+    return render_template('login.html', mode='reset', reset_user=row)
 
 
 @app.route('/dashboard')

@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% block title %}{{ 'Create account' if mode=='register' else 'Sign in' }}{% endblock %}
+{% block title %}{{ 'Create account' if mode=='register' else ('Forgot password' if mode=='forgot' else ('Reset password' if mode=='reset' else 'Sign in')) }}{% endblock %}
 {% block auth_content %}
 <div class="login-page">
   <div class="login-art">
@@ -41,16 +41,16 @@
     </div>
 
     <div class="login-box">
-      {% if allow_signup %}
+      {% if allow_signup and mode in ('login', 'register') %}
       <div class="auth-tabs">
         <a href="{{ url_for('login') }}" class="auth-tab {{ 'active' if mode!='register' else '' }}">Sign in</a>
         <a href="{{ url_for('register') }}" class="auth-tab {{ 'active' if mode=='register' else '' }}">New user registration</a>
       </div>
       {% endif %}
 
-      <span class="eyebrow">{{ 'GET STARTED' if mode=='register' else 'WELCOME BACK' }}</span>
-      <h2>{{ 'Create your account' if mode=='register' else 'Sign in to your account' }}</h2>
-      <p class="muted">{{ 'Register as a team member to receive daily reminders and log updates.' if mode=='register' else 'Enter your credentials to access your team workspace.' }}</p>
+      <span class="eyebrow">{{ 'GET STARTED' if mode=='register' else ('PASSWORD RECOVERY' if mode=='forgot' else ('SET NEW PASSWORD' if mode=='reset' else 'WELCOME BACK')) }}</span>
+      <h2>{{ 'Create your account' if mode=='register' else ('Forgot your password?' if mode=='forgot' else ('Create a new password' if mode=='reset' else 'Sign in to your account')) }}</h2>
+      <p class="muted">{{ 'Register as a team member to receive daily reminders and log updates.' if mode=='register' else ('Enter your username or email address to receive a reset link.' if mode=='forgot' else ('Setting a new password for @' ~ reset_user.username if mode=='reset' else 'Enter your credentials to access your team workspace.')) }}</p>
 
       {% with messages=get_flashed_messages(with_categories=true) %}
         {% for category,message in messages %}
@@ -79,12 +79,43 @@
         <button class="btn primary full" type="submit">Create account <span>→</span></button>
       </form>
       <div class="login-hint">Already have an account? <a class="text-link" href="{{ url_for('login') }}">Sign in</a></div>
+      {% elif mode=='forgot' %}
+      <form method="post" class="form-stack">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label>Username or Email address
+          <input name="identifier" autocomplete="username" placeholder="e.g. anjikesava or you@company.com" required autofocus>
+        </label>
+        <button class="btn primary full" type="submit">Send reset link <span>→</span></button>
+      </form>
+      <div class="login-hint">Remembered your password? <a class="text-link" href="{{ url_for('login') }}">Back to sign in</a></div>
+      {% elif mode=='reset' %}
+      <form method="post" class="form-stack">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label>New password
+          <div class="pw-wrap">
+            <input name="password" type="password" minlength="8" autocomplete="new-password" placeholder="At least 8 characters" required autofocus>
+            <button type="button" class="pw-toggle" aria-label="Show password">Show</button>
+          </div>
+        </label>
+        <label>Confirm new password
+          <div class="pw-wrap">
+            <input name="confirm_password" type="password" minlength="8" autocomplete="new-password" placeholder="Repeat password" required>
+            <button type="button" class="pw-toggle" aria-label="Show password">Show</button>
+          </div>
+        </label>
+        <button class="btn primary full" type="submit">Update password <span>→</span></button>
+      </form>
+      <div class="login-hint"><a class="text-link" href="{{ url_for('login') }}">Back to sign in</a></div>
       {% else %}
       <form method="post" class="form-stack">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <input type="hidden" name="next" value="{{ next_url or '' }}">
         <label>Username<input name="username" autocomplete="username" placeholder="Enter username" required autofocus></label>
-        <label>Password
+        <label>
+          <span class="label-row">
+            <span>Password</span>
+            <a class="text-link" href="{{ url_for('forgot_password') }}">Forgot password?</a>
+          </span>
           <div class="pw-wrap">
             <input name="password" type="password" autocomplete="current-password" placeholder="Enter password" required>
             <button type="button" class="pw-toggle" aria-label="Show password">Show</button>

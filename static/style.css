@@ -645,6 +645,7 @@ input:focus, select:focus, textarea:focus {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 16%, transparent);
 }
 .pw-wrap { position: relative; display: flex; align-items: center; }
+.label-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .pw-wrap input { padding-right: 54px; }
 .pw-toggle {
   position: absolute;
