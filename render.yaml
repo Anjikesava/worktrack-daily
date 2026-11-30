@@ -15,6 +15,8 @@ services:
         value: "1"
       - key: APP_TIMEZONE
         value: "Asia/Kolkata"
+      - key: DATABASE_URL
+        sync: false
       - key: ADMIN_PASSWORD
         sync: false
       - key: ANJI_PASSWORD

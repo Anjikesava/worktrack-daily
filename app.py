@@ -9,14 +9,17 @@ import secrets
 import shutil
 import smtplib
 import sqlite3
+import ssl
 import textwrap
 import threading
 import time
 import zipfile
 import zlib
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from email.message import EmailMessage
 from functools import wraps
+from urllib.parse import parse_qs, unquote, urlparse
 from xml.sax.saxutils import escape as xml_escape
 try:
     from zoneinfo import ZoneInfo
@@ -33,7 +36,26 @@ try:
 except ImportError:
     pass
 
+try:
+    import pg8000.dbapi as pg_dbapi
+except ImportError:
+    pg_dbapi = None
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def _database_url():
+    for key in ('DATABASE_URL', 'POSTGRES_URL'):
+        val = os.environ.get(key, '').strip()
+        if val.startswith(('postgres://', 'postgresql://')):
+            return val
+    return ''
+
+
+DATABASE_URL = _database_url()
+USE_POSTGRES = bool(DATABASE_URL)
+DB_ERRORS = (sqlite3.Error,) + ((pg_dbapi.Error,) if pg_dbapi else ())
+DB_INTEGRITY_ERRORS = (sqlite3.IntegrityError,) + ((pg_dbapi.IntegrityError,) if pg_dbapi else ())
 
 
 def _resolve_db_path():
@@ -71,7 +93,7 @@ SORT_OPTIONS = {
     'completed_desc': 'e.completed_count DESC, e.work_date DESC',
     'completed_asc': 'e.completed_count ASC, e.work_date DESC',
     'hours_desc': 'COALESCE(e.hours, 0) DESC, e.work_date DESC',
-    'project_asc': 'e.project COLLATE NOCASE ASC, e.work_date DESC',
+    'project_asc': 'LOWER(e.project) ASC, e.work_date DESC',
 }
 PAGE_SIZE = 15
 
@@ -137,7 +159,7 @@ def _get_smtp_config():
                     'pass': s['smtp_pass'].strip(),
                     'from': (s['smtp_from'] or s['smtp_user']).strip(),
                 }
-    except sqlite3.Error:
+    except DB_ERRORS:
         pass
     return None
 
@@ -158,7 +180,7 @@ def _get_app_base_url(con=None):
                 row = c2.execute('SELECT app_url FROM digest_settings WHERE id=1').fetchone()
         if row and row['app_url']:
             return row['app_url'].strip().rstrip('/')
-    except sqlite3.Error:
+    except DB_ERRORS:
         pass
     return 'http://127.0.0.1:5000'
 
@@ -173,7 +195,171 @@ def _capture_app_url():
         pass
 
 
+def _normalize_pg_val(val):
+    if isinstance(val, Decimal):
+        return int(val) if val == val.to_integral_value() and '.' not in str(val) else float(val)
+    return val
+
+
+class _PgRow:
+    """Mapping and sequence row wrapper matching sqlite3.Row indexing and iteration."""
+
+    __slots__ = ('_cols', '_vals', '_map')
+
+    def __init__(self, cols, vals):
+        self._cols = tuple(cols)
+        self._vals = tuple(_normalize_pg_val(v) for v in vals)
+        self._map = dict(zip(self._cols, self._vals))
+
+    def __getitem__(self, key):
+        if isinstance(key, (int, slice)):
+            return self._vals[key]
+        return self._map[key]
+
+    def keys(self):
+        return list(self._cols)
+
+    def __iter__(self):
+        return iter(self._vals)
+
+    def __len__(self):
+        return len(self._vals)
+
+    def get(self, key, default=None):
+        return self._map.get(key, default)
+
+
+def _sql_to_postgres(sql, escape_percent=True):
+    """Translate SQLite '?' placeholders outside single-quoted literals to '%s'."""
+    out = []
+    in_quote = False
+    for ch in sql:
+        if ch == "'":
+            in_quote = not in_quote
+            out.append(ch)
+        elif ch == '?' and not in_quote:
+            out.append('%s')
+        elif ch == '%' and escape_percent:
+            out.append('%%')
+        else:
+            out.append(ch)
+    return ''.join(out)
+
+
+class _PgCursor:
+    """Cursor wrapper giving pg8000 SQLite-compatible placeholders, lastrowid, and _PgRow results."""
+
+    def __init__(self, cur):
+        self._cur = cur
+        self.lastrowid = None
+
+    def execute(self, sql, params=()):
+        param_tuple = tuple(params) if params is not None else ()
+        pg_sql = _sql_to_postgres(sql, escape_percent=bool(param_tuple))
+        upper = pg_sql.lstrip().upper()
+        wants_id = (
+            upper.startswith('INSERT INTO ')
+            and 'RETURNING ' not in upper
+            and 'ON CONFLICT' not in upper
+            and ' SELECT ' not in f' {upper} '
+        )
+        if wants_id:
+            pg_sql = pg_sql.rstrip().rstrip(';') + ' RETURNING id'
+        if param_tuple:
+            self._cur.execute(pg_sql, param_tuple)
+        else:
+            self._cur.execute(pg_sql)
+        if wants_id:
+            row = self._cur.fetchone()
+            self.lastrowid = row[0] if row else None
+        return self
+
+    def _cols(self):
+        desc = self._cur.description
+        return [d[0] for d in desc] if desc else []
+
+    def fetchone(self):
+        row = self._cur.fetchone()
+        if row is None:
+            return None
+        return _PgRow(self._cols(), row)
+
+    def fetchall(self):
+        rows = self._cur.fetchall()
+        cols = self._cols()
+        return [_PgRow(cols, r) for r in rows]
+
+    @property
+    def rowcount(self):
+        return self._cur.rowcount
+
+
+class _PgConn:
+    """Connection wrapper providing SQLite-like execute, executescript, and context management."""
+
+    def __init__(self, raw):
+        self._raw = raw
+
+    def execute(self, sql, params=()):
+        return _PgCursor(self._raw.cursor()).execute(sql, params)
+
+    def executescript(self, script):
+        cur = self._raw.cursor()
+        for stmt in script.split(';'):
+            cleaned = stmt.strip()
+            if cleaned:
+                cur.execute(cleaned)
+
+    def commit(self):
+        self._raw.commit()
+
+    def rollback(self):
+        self._raw.rollback()
+
+    def close(self):
+        self._raw.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb):
+        try:
+            if exc_type is None:
+                self._raw.commit()
+            else:
+                self._raw.rollback()
+        finally:
+            self._raw.close()
+
+
+def _connect_postgres():
+    if pg_dbapi is None:
+        raise RuntimeError('pg8000 is required when DATABASE_URL is set. Run: pip install -r requirements.txt')
+    parsed = urlparse(DATABASE_URL)
+    qs = parse_qs(parsed.query)
+    host = parsed.hostname or 'localhost'
+    port = parsed.port or 5432
+    user = unquote(parsed.username or '')
+    password = unquote(parsed.password or '')
+    database = unquote((parsed.path or '').lstrip('/'))
+    sslmode = (qs.get('sslmode', [''])[0] or '').lower()
+    use_ssl = sslmode != 'disable' and host not in ('localhost', '127.0.0.1', '::1')
+    ssl_ctx = ssl.create_default_context() if use_ssl else None
+    raw = pg_dbapi.connect(
+        user=user,
+        password=password,
+        host=host,
+        port=port,
+        database=database,
+        ssl_context=ssl_ctx,
+        timeout=15,
+    )
+    return _PgConn(raw)
+
+
 def db():
+    if USE_POSTGRES:
+        return _connect_postgres()
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute('PRAGMA foreign_keys = ON')
@@ -181,19 +367,39 @@ def db():
 
 
 def _ensure_column(con, table, column, definition):
+    if USE_POSTGRES:
+        exists = con.execute(
+            'SELECT 1 FROM information_schema.columns WHERE table_schema = CURRENT_SCHEMA() AND table_name = ? AND column_name = ?',
+            (table, column),
+        ).fetchone()
+        if not exists:
+            pg_def = definition.replace('REAL', 'DOUBLE PRECISION')
+            con.execute(f'ALTER TABLE {table} ADD COLUMN {column} {pg_def}')
+        return
     cols = {r['name'] for r in con.execute(f'PRAGMA table_info({table})').fetchall()}
     if column not in cols:
         con.execute(f'ALTER TABLE {table} ADD COLUMN {column} {definition}')
 
 
+def _add_task_type(con, name):
+    if USE_POSTGRES:
+        con.execute('INSERT INTO task_types(name) VALUES(?) ON CONFLICT (name) DO NOTHING', (name,))
+    else:
+        con.execute('INSERT OR IGNORE INTO task_types(name) VALUES(?)', (name,))
+
+
 def init_db():
-    db_dir = os.path.dirname(os.path.abspath(DB_PATH))
-    if db_dir and not os.path.exists(db_dir):
-        os.makedirs(db_dir, exist_ok=True)
+    if not USE_POSTGRES:
+        db_dir = os.path.dirname(os.path.abspath(DB_PATH))
+        if db_dir and not os.path.exists(db_dir):
+            os.makedirs(db_dir, exist_ok=True)
+    pk_type = 'SERIAL PRIMARY KEY' if USE_POSTGRES else 'INTEGER PRIMARY KEY AUTOINCREMENT'
+    real_type = 'DOUBLE PRECISION' if USE_POSTGRES else 'REAL'
+    ts_default = "to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')" if USE_POSTGRES else 'CURRENT_TIMESTAMP'
     with db() as con:
-        con.executescript('''
+        con.executescript(f'''
         CREATE TABLE IF NOT EXISTS users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {pk_type},
             username TEXT UNIQUE NOT NULL,
             display_name TEXT NOT NULL,
             email TEXT DEFAULT '',
@@ -201,11 +407,11 @@ def init_db():
             role TEXT NOT NULL CHECK(role IN ('admin','employee')),
             active INTEGER NOT NULL DEFAULT 1,
             daily_target INTEGER NOT NULL DEFAULT 500,
-            daily_hours_target REAL NOT NULL DEFAULT 8.0,
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            daily_hours_target {real_type} NOT NULL DEFAULT 8.0,
+            created_at TEXT NOT NULL DEFAULT {ts_default}
         );
         CREATE TABLE IF NOT EXISTS work_entries (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {pk_type},
             user_id INTEGER NOT NULL REFERENCES users(id),
             work_date TEXT NOT NULL,
             project TEXT NOT NULL DEFAULT 'VideoXray',
@@ -214,28 +420,28 @@ def init_db():
             start_count INTEGER,
             end_count INTEGER,
             completed_count INTEGER NOT NULL DEFAULT 0,
-            hours REAL,
+            hours {real_type},
             status TEXT NOT NULL DEFAULT 'Completed',
             remarks TEXT DEFAULT '',
             review_status TEXT NOT NULL DEFAULT 'Pending',
             review_note TEXT DEFAULT '',
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            created_at TEXT NOT NULL DEFAULT {ts_default},
+            updated_at TEXT NOT NULL DEFAULT {ts_default}
         );
         CREATE TABLE IF NOT EXISTS task_types (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {pk_type},
             name TEXT UNIQUE NOT NULL,
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            created_at TEXT NOT NULL DEFAULT {ts_default}
         );
         CREATE TABLE IF NOT EXISTS notifications (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {pk_type},
             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             title TEXT NOT NULL,
             message TEXT NOT NULL,
             kind TEXT NOT NULL DEFAULT 'info',
             link TEXT DEFAULT '',
             is_read INTEGER NOT NULL DEFAULT 0,
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            created_at TEXT NOT NULL DEFAULT {ts_default}
         );
         CREATE TABLE IF NOT EXISTS digest_settings (
             id INTEGER PRIMARY KEY CHECK(id = 1),
@@ -249,12 +455,12 @@ def init_db():
             last_digest_date TEXT DEFAULT ''
         );
         CREATE TABLE IF NOT EXISTS password_resets (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {pk_type},
             user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             token_hash TEXT NOT NULL,
             expires_at TEXT NOT NULL,
             used INTEGER NOT NULL DEFAULT 0,
-            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            created_at TEXT NOT NULL DEFAULT {ts_default}
         );
         CREATE INDEX IF NOT EXISTS idx_entries_user_date ON work_entries(user_id, work_date);
         CREATE INDEX IF NOT EXISTS idx_notif_user_read ON notifications(user_id, is_read);
@@ -274,13 +480,21 @@ def init_db():
         _ensure_column(con, 'digest_settings', 'smtp_user', "TEXT DEFAULT ''")
         _ensure_column(con, 'digest_settings', 'smtp_pass', "TEXT DEFAULT ''")
         _ensure_column(con, 'digest_settings', 'smtp_from', "TEXT DEFAULT ''")
-        con.execute('INSERT OR IGNORE INTO digest_settings(id) VALUES(1)')
+        if USE_POSTGRES:
+            con.execute('INSERT INTO digest_settings(id) VALUES(1) ON CONFLICT (id) DO NOTHING')
+        else:
+            con.execute('INSERT OR IGNORE INTO digest_settings(id) VALUES(1)')
 
         for t in TASK_TYPES:
-            con.execute('INSERT OR IGNORE INTO task_types(name) VALUES(?)', (t,))
-        con.execute(
-            "INSERT OR IGNORE INTO task_types(name) SELECT DISTINCT task_type FROM work_entries WHERE TRIM(task_type) <> ''"
-        )
+            _add_task_type(con, t)
+        if USE_POSTGRES:
+            con.execute(
+                "INSERT INTO task_types(name) SELECT DISTINCT task_type FROM work_entries WHERE TRIM(task_type) <> '' ON CONFLICT (name) DO NOTHING"
+            )
+        else:
+            con.execute(
+                "INSERT OR IGNORE INTO task_types(name) SELECT DISTINCT task_type FROM work_entries WHERE TRIM(task_type) <> ''"
+            )
         defaults = [
             ('admin', 'Administrator', os.environ.get('ADMIN_PASSWORD', 'Admin@12345'), 'admin'),
             ('anjikesava', 'Anjikesava', os.environ.get('ANJI_PASSWORD', 'Team@12345'), 'employee'),
@@ -370,7 +584,7 @@ def inject_globals():
                     'SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 6',
                     (uid,),
                 ).fetchall()
-    except sqlite3.Error:
+    except DB_ERRORS:
         dynamic_tasks = TASK_TYPES
     return {
         'current_user': current_user(),
@@ -901,10 +1115,13 @@ def login():
     if current_user():
         return redirect(next_url)
     if request.method == 'POST':
-        username = request.form.get('username', '').strip().lower()
+        identifier = request.form.get('username', '').strip().lower()
         password = request.form.get('password', '')
         with db() as con:
-            user = con.execute('SELECT * FROM users WHERE username=? AND active=1', (username,)).fetchone()
+            user = con.execute(
+                "SELECT * FROM users WHERE (LOWER(username)=? OR (email <> '' AND LOWER(email)=?)) AND active=1",
+                (identifier, identifier),
+            ).fetchone()
         if user and check_password_hash(user['password_hash'], password):
             session.clear()
             session.permanent = True
@@ -962,7 +1179,7 @@ def register():
                 get_csrf_token()
                 flash('Account created! Welcome to WorkTrack.', 'success')
                 return redirect(url_for('dashboard'))
-            except sqlite3.IntegrityError:
+            except DB_INTEGRITY_ERRORS:
                 flash('That username is already taken.', 'error')
     return render_template('login.html', mode='register')
 
@@ -1300,7 +1517,7 @@ def api_add_task_type():
     if len(name) > 80:
         return jsonify({'error': 'Task type must be 80 characters or fewer.'}), 400
     with db() as con:
-        con.execute('INSERT OR IGNORE INTO task_types(name) VALUES(?)', (name,))
+        _add_task_type(con, name)
         all_tasks = _get_task_types(con)
     return jsonify({'name': name, 'task_types': all_tasks})
 
@@ -1333,7 +1550,7 @@ def new_entry():
             if error:
                 flash(error, 'error')
                 return render_template('entry_form.html', entry=None, draft=data, projects=projects)
-            con.execute('INSERT OR IGNORE INTO task_types(name) VALUES(?)', (data['task_type'],))
+            _add_task_type(con, data['task_type'])
             con.execute(
                 '''INSERT INTO work_entries(user_id,work_date,project,task_type,description,start_count,end_count,
                     completed_count,hours,status,remarks) VALUES(?,?,?,?,?,?,?,?,?,?,?)''',
@@ -1443,7 +1660,7 @@ def edit_entry(entry_id):
             if error:
                 flash(error, 'error')
                 return render_template('entry_form.html', entry=entry, draft=data, projects=projects)
-            con.execute('INSERT OR IGNORE INTO task_types(name) VALUES(?)', (data['task_type'],))
+            _add_task_type(con, data['task_type'])
             con.execute(
                 '''UPDATE work_entries SET work_date=?,project=?,task_type=?,description=?,start_count=?,end_count=?,
                     completed_count=?,hours=?,status=?,remarks=?,updated_at=CURRENT_TIMESTAMP WHERE id=?''',
@@ -1574,7 +1791,7 @@ def add_member():
                     (username, name, email, generate_password_hash(password)),
                 )
             flash(f'Team member "{name}" added.', 'success')
-        except sqlite3.IntegrityError:
+        except DB_INTEGRITY_ERRORS:
             flash('That username already exists.', 'error')
     return redirect(url_for('team'))
 
